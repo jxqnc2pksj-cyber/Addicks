@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Addicks">
+<title>Addicks Reservoir</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --safe-top: env(safe-area-inset-top, 0px);
+    --safe-bot: env(safe-area-inset-bottom, 0px);
+    --bg: #f2f2f7;
+    --card: #ffffff;
+    --label: #8e8e93;
+    --primary: #1c1c1e;
+    --blue: #007aff;
+    --green: #30b87a;
+    --orange: #ff9500;
+    --red: #ff3b30;
+    --sep: rgba(0,0,0,0.10);
+    --radius: 14px;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1c1c1e;
+      --card: #2c2c2e;
+      --label: #8e8e93;
+      --primary: #ffffff;
+      --sep: rgba(255,255,255,0.10);
+    }
+  }
+
+  html, body {
+    height: 100%;
+    background: var(--bg);
+    font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif;
+    color: var(--primary);
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    display: flex;
+    flex-direction: column;
+    max-width: 430px;
+    margin: 0 auto;
+  }
+
+  /* Header */
+  .app-header {
+    background: var(--card);
+    border-bottom: 0.5px solid var(--sep);
+    padding: calc(var(--safe-top) + 52px) 16px 12px;
+    position: sticky;
+    top: 0;
+    z-index: 10;
+  }
+  .app-header h1 { font-size: 28px; font-weight: 700; letter-spacing: -0.5px; }
+  .app-header .sub { font-size: 13px; color: var(--label); margin-top: 2px; }
+  .header-row { display: flex; align-items: flex-end; justify-content: space-between; }
+  .refresh-btn {
+    background: none; border: none; color: var(--blue);
+    font-size: 14px; font-weight: 500; cursor: pointer;
+    padding: 4px 0; display: flex; align-items: center; gap: 4px;
+  }
+  .spin { display: inline-block; }
+  .spin.spinning { animation: spin 0.8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* Scroll */
+  .scroll { flex: 1; overflow-y: auto; padding: 12px 14px calc(var(--safe-bot) + 20px); display: flex; flex-direction: column; gap: 10px; -webkit-overflow-scrolling: touch; }
+
+  /* Cards */
+  .card { background: var(--card); border-radius: var(--radius); overflow: hidden; }
+  .card-hdr {
+    padding: 11px 14px 0;
+    display: flex; align-items: center; gap: 6px;
+  }
+  .card-hdr-label { font-size: 11px; font-weight: 600; color: var(--label); text-transform: uppercase; letter-spacing: 0.5px; flex: 1; }
+
+  /* Badge */
+  .badge { font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 20px; }
+  .badge-ok   { background: #d1f0e0; color: #0a5236; }
+  .badge-warn { background: #fff3cd; color: #7a5800; }
+  .badge-alert { background: #fde0e0; color: #7a0000; }
+  @media (prefers-color-scheme: dark) {
+    .badge-ok   { background: #0a3d25; color: #4cd98a; }
+    .badge-warn { background: #3d2e00; color: #ffc940; }
+    .badge-alert { background: #3d0000; color: #ff6b6b; }
+  }
+
+  /* Metrics grid */
+  .metrics-grid { display: grid; grid-template-columns: 1fr 1fr; }
+  .metric {
+    padding: 10px 14px 12px;
+    border-bottom: 0.5px solid var(--sep);
+  }
+  .metric:nth-child(odd) { border-right: 0.5px solid var(--sep); }
+  .metric.no-border-b { border-bottom: none; }
+  .m-label { font-size: 12px; color: var(--label); margin-bottom: 3px; }
+  .m-val { font-size: 22px; font-weight: 600; letter-spacing: -0.3px; }
+  .m-unit { font-size: 12px; color: var(--label); font-weight: 400; }
+  .trend-up { color: var(--red); }
+  .trend-dn { color: var(--green); }
+
+  /* Gauge */
+  .gauge-wrap { padding: 10px 14px 13px; }
+  .gauge-top { display: flex; justify-content: space-between; margin-bottom: 5px; font-size: 11px; color: var(--label); }
+  .gauge-pct { font-weight: 600; color: var(--primary); }
+  .gauge-bg { background: rgba(0,0,0,0.08); border-radius: 5px; height: 8px; }
+  @media (prefers-color-scheme: dark) { .gauge-bg { background: rgba(255,255,255,0.12); } }
+  .gauge-fill { height: 8px; border-radius: 5px; transition: width 0.6s ease, background-color 0.4s; }
+  .gauge-bot { display: flex; justify-content: space-between; margin-top: 4px; font-size: 10px; color: var(--label); }
+
+  /* Alert banner */
+  .alert-banner {
+    background: #fde0e0; color: #7a0000;
+    border-radius: var(--radius);
+    padding: 11px 14px;
+    font-size: 13px; font-weight: 500;
+    display: none;
+    align-items: center; gap: 8px;
+  }
+  @media (prefers-color-scheme: dark) { .alert-banner { background: #3d0000; color: #ff9898; } }
+  .alert-banner.visible { display: flex; }
+
+  /* Chart */
+  .chart-pad { padding: 6px 12px 12px; }
+  .chart-labels { display: flex; justify-content: space-between; font-size: 10px; color: var(--label); margin-top: 3px; }
+
+  /* Gates */
+  .gates-section { padding: 0 14px 12px; }
+  .gates-section-label { font-size: 10px; font-weight: 600; color: var(--label); text-transform: uppercase; letter-spacing: 0.5px; padding: 8px 0 5px; }
+  .gates-row { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
+  .gate-box { background: var(--bg); border-radius: 10px; padding: 7px 4px; text-align: center; }
+  .gate-name { font-size: 10px; color: var(--label); margin-bottom: 2px; }
+  .gate-val { font-size: 13px; font-weight: 600; }
+  .g-open { color: var(--orange); }
+  .g-shut { color: var(--green); }
+
+  /* Barker row */
+  .barker-row { display: flex; align-items: baseline; padding: 10px 14px; border-bottom: 0.5px solid var(--sep); }
+  .barker-lbl { font-size: 14px; flex: 1; }
+  .barker-num { font-size: 20px; font-weight: 600; }
+  .barker-unit { font-size: 12px; color: var(--label); margin-left: 3px; }
+
+  /* Links */
+  .links-row { padding: 10px 14px; display: flex; gap: 6px; flex-wrap: wrap; }
+  .src-pill { font-size: 11px; color: var(--blue); background: var(--bg); padding: 4px 9px; border-radius: 8px; text-decoration: none; }
+  .data-note { font-size: 11px; color: var(--label); padding: 0 14px 11px; line-height: 1.5; }
+
+  /* Footer */
+  .footer-row { display: flex; justify-content: space-between; align-items: center; padding: 4px 2px 0; }
+  .footer-ts { font-size: 11px; color: var(--label); }
+
+  /* Loading / error */
+  .loading-row { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 20px; color: var(--label); font-size: 13px; }
+  .loader { width: 18px; height: 18px; border: 2px solid var(--sep); border-top-color: var(--blue); border-radius: 50%; animation: spin 0.8s linear infinite; }
+  .error-msg { font-size: 13px; color: var(--red); padding: 10px 14px; }
+
+  /* Refresh animation */
+  .card.refreshing { opacity: 0.5; transition: opacity 0.2s; }
+</style>
+</head>
+<body>
+
+<div class="app-header">
+  <div class="header-row">
+    <div>
+      <h1>Addicks</h1>
+      <p class="sub" id="hdr-sub">Loading...</p>
+    </div>
+    <button class="refresh-btn" onclick="loadAll()" id="refresh-btn">
+      <span class="spin" id="spin-icon">&#8635;</span> Refresh
+    </button>
+  </div>
+</div>
+
+<div class="scroll">
+
+  <div class="alert-banner" id="alert-banner">
+    &#9888; Pool elevation is significantly elevated — monitor closely
+  </div>
+
+  <div class="card" id="pool-card">
+    <div class="card-hdr">
+      <span class="card-hdr-label">Addicks pool</span>
+      <span class="badge badge-ok" id="pool-badge">Loading</span>
+    </div>
+    <div id="pool-content">
+      <div class="loading-row"><div class="loader"></div> Fetching live data…</div>
+    </div>
+  </div>
+
+  <div class="card" id="inflow-card">
+    <div class="card-hdr">
+      <span class="card-hdr-label">Inflow — 7 day</span>
+      <span style="font-size:11px;color:var(--label);" id="inflow-latest-badge"></span>
+    </div>
+    <div class="chart-pad">
+      <div style="position:relative;height:120px;">
+        <canvas id="inflowChart" role="img" aria-label="7-day inflow trend">Inflow trend loading.</canvas>
+      </div>
+      <div class="chart-labels">
+        <span id="inflow-start-lbl">7 days ago</span>
+        <span id="inflow-end-lbl">Now</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" id="gates-card">
+    <div class="card-hdr">
+      <span class="card-hdr-label">Gate status</span>
+      <span class="badge badge-ok" id="gate-badge">—</span>
+    </div>
+    <div class="gates-section">
+      <div class="gates-section-label">Emergency gates</div>
+      <div class="gates-row" id="emg-gates">
+        <div class="gate-box"><div class="gate-name">EG-1</div><div class="gate-val">—</div></div>
+        <div class="gate-box"><div class="gate-name">EG-2</div><div class="gate-val">—</div></div>
+        <div class="gate-box"><div class="gate-name">EG-3</div><div class="gate-val">—</div></div>
+      </div>
+      <div class="gates-section-label">Service gates</div>
+      <div class="gates-row" id="svc-gates">
+        <div class="gate-box"><div class="gate-name">SG-1</div><div class="gate-val">—</div></div>
+        <div class="gate-box"><div class="gate-name">SG-2</div><div class="gate-val">—</div></div>
+        <div class="gate-box"><div class="gate-name">SG-3</div><div class="gate-val">—</div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" id="barker-card">
+    <div class="card-hdr">
+      <span class="card-hdr-label">Barker reservoir</span>
+      <span class="badge badge-ok" id="barker-badge">—</span>
+    </div>
+    <div class="barker-row">
+      <span class="barker-lbl">Pool stage</span>
+      <span class="barker-num" id="barker-val">—</span>
+      <span class="barker-unit">ft</span>
+    </div>
+    <div class="chart-pad">
+      <div style="position:relative;height:80px;">
+        <canvas id="barkerChart" role="img" aria-label="7-day Barker stage trend">Barker trend loading.</canvas>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-hdr">
+      <span class="card-hdr-label">Reference levels</span>
+    </div>
+    <div style="padding:10px 14px 13px;">
+      <table style="width:100%;font-size:13px;border-collapse:collapse;">
+        <tr><td style="padding:4px 0;color:var(--label);">Flood stage</td><td style="text-align:right;font-weight:500;">107.9 ft</td></tr>
+        <tr><td style="padding:4px 0;color:var(--label);">Emergency spillway</td><td style="text-align:right;font-weight:500;">108.9 ft</td></tr>
+        <tr><td style="padding:4px 0;color:var(--label);">Harvey peak (8/30/17)</td><td style="text-align:right;font-weight:500;">109.08 ft</td></tr>
+        <tr><td style="padding:4px 0;color:var(--label);">Total capacity</td><td style="text-align:right;font-weight:500;">204,500 ac-ft</td></tr>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-hdr">
+      <span class="card-hdr-label">Data sources</span>
+    </div>
+    <div class="links-row">
+      <a class="src-pill" href="https://waterdata.usgs.gov/nwis/uv?site_no=08073000&legacy=1" target="_blank">USGS 08073000</a>
+      <a class="src-pill" href="https://www.harriscountyfws.org/GageDetail/Index/2115" target="_blank">HCFWS #2115</a>
+      <a class="src-pill" href="https://www.swg-wc.usace.army.mil/addicksbarkerDb/" target="_blank">USACE Dashboard</a>
+      <a class="src-pill" href="https://water.noaa.gov/gauges/addt2" target="_blank">NOAA ADDT2</a>
+    </div>
+    <div class="data-note">USACE Galveston District CDA API + USGS legacy interface. Provisional data subject to revision. Auto-refreshes every 15 minutes.</div>
+  </div>
+
+  <div class="footer-row">
+    <span class="footer-ts" id="footer-ts">—</span>
+    <span style="font-size:11px;color:var(--label);">Harris County, TX</span>
+  </div>
+
+</div>
+
+<script>
+const USACE_BASE = 'https://water.usace.army.mil/cda/reporting/providers/swg/timeseries?';
+const USGS_URL  = 'https://waterdata.usgs.gov/nwis/uv?site_no=08073000&legacy=1';
+const CAPACITY  = 204500;
+const HARVEY    = 109.08;
+const EMPTY     = 70.0;
+
+let inflowChart = null;
+let barkerChart = null;
+let refreshTimer = null;
+
+function cdtLabel(iso) {
+  return new Date(iso).toLocaleString('en-US', {
+    month:'short', day:'numeric', hour:'numeric', minute:'2-digit',
+    hour12:true, timeZone:'America/Chicago'
+  });
+}
+
+function shortLabel(iso) {
+  return new Date(iso).toLocaleString('en-US', {
+    month:'short', day:'numeric', timeZone:'America/Chicago'
+  });
+}
+
+function nowCDT() {
+  return new Date().toLocaleString('en-US', {
+    month:'short', day:'numeric', hour:'numeric', minute:'2-digit',
+    hour12:true, timeZone:'America/Chicago'
+  });
+}
+
+function setSpinning(on) {
+  const el = document.getElementById('spin-icon');
+  if (on) el.classList.add('spinning');
+  else el.classList.remove('spinning');
+  document.getElementById('refresh-btn').disabled = on;
+}
+
+async function fetchSeries(name) {
+  const now = new Date();
+  const end = now.toISOString();
+  const start = new Date(now - 7 * 24 * 3600 * 1000).toISOString();
+  const url = USACE_BASE + new URLSearchParams({ name, begin: start, end });
+  const r = await fetch(url);
+  const j = await r.json();
+  return j.values || [];
+}
+
+function buildChart(id, labels, data, color) {
+  const el = document.getElementById(id);
+  if (!el) return null;
+  return new Chart(el, {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [{
+        data,
+        borderColor: color,
+        backgroundColor: color + '22',
+        borderWidth: 2,
+        pointRadius: 0,
+        pointHoverRadius: 5,
+        fill: true,
+        tension: 0.35
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          callbacks: {
+            title: ctx => cdtLabel(labels[ctx[0].dataIndex]),
+            label: ctx => Math.round(ctx.parsed.y).toLocaleString()
+          }
+        }
+      },
+      scales: {
+        x: { display: false },
+        y: {
+          display: true,
+          border: { display: false },
+          grid: { color: 'rgba(128,128,128,0.1)' },
+          ticks: {
+            font: { size: 10 },
+            color: '#8e8e93',
+            maxTicksLimit: 4,
+            callback: v => v >= 1000 ? (v/1000).toFixed(1)+'k' : Math.round(v)
+          }
+        }
+      }
+    }
+  });
+}
+
+function renderGates(emg, svc) {
+  const emgEl = document.getElementById('emg-gates');
+  const svcEl = document.getElementById('svc-gates');
+  emgEl.innerHTML = emg.map((v,i) => {
+    const isOpen = v > 0.01;
+    return `<div class="gate-box">
+      <div class="gate-name">EG-${i+1}</div>
+      <div class="gate-val ${isOpen ? 'g-open' : 'g-shut'}">${isOpen ? v.toFixed(2)+' ft' : 'Closed'}</div>
+    </div>`;
+  }).join('');
+  svcEl.innerHTML = svc.map((v,i) => {
+    const isOpen = v > 0.01;
+    return `<div class="gate-box">
+      <div class="gate-name">SG-${i+1}</div>
+      <div class="gate-val ${isOpen ? 'g-open' : 'g-shut'}">${isOpen ? v.toFixed(2)+' ft' : 'Closed'}</div>
+    </div>`;
+  }).join('');
+  const anyOpen = [...emg,...svc].some(v => v > 0.01);
+  const gb = document.getElementById('gate-badge');
+  gb.textContent = anyOpen ? 'Releasing' : 'All closed';
+  gb.className = 'badge ' + (anyOpen ? 'badge-warn' : 'badge-ok');
+}
+
+async function loadUSGSGates() {
+  try {
+    const r = await fetch(USGS_URL);
+    const html = await r.text();
+    function extractGate(label) {
+      const re = new RegExp(label + '[\\s\\S]*?value:\\s*([\\d.]+)', 'm');
+      const m = html.match(re);
+      return m ? parseFloat(m[1]) : 0;
+    }
+    const emg = [
+      extractGate('Emergency Gate 1'),
+      extractGate('Emergency Gate 2'),
+      extractGate('Emergency Gate 3'),
+    ];
+    const svc = [
+      extractGate('Service Gate 1'),
+      extractGate('Service Gate 2'),
+      extractGate('Service Gate 3'),
+    ];
+    renderGates(emg, svc);
+  } catch(e) {
+    document.getElementById('gate-badge').textContent = 'Unavailable';
+  }
+}
+
+async function loadAll() {
+  setSpinning(true);
+  document.getElementById('hdr-sub').textContent = 'Updating…';
+
+  try {
+    const [elevData, storData, inflowData, barkerData] = await Promise.all([
+      fetchSeries('ADDT2-Alt.Elev.Inst.1Hour.0.Decodes-Rev'),
+      fetchSeries('ADDT2.Stor.Inst.1Hour.0.Decodes-Rev'),
+      fetchSeries('ADDT2.Flow-In.Inst.1Hour.0.Decodes-Comp-Screened'),
+      fetchSeries('ARPT2.Stage.Inst.1Hour.0.Decodes-Rev'),
+    ]);
+
+    const latestElev  = elevData.length   ? elevData[elevData.length-1][1]     : null;
+    const prevElev    = elevData.length>2  ? elevData[elevData.length-3][1]     : null;
+    const latestStor  = storData.length   ? storData[storData.length-1][1]     : null;
+    const latestInflow= inflowData.length ? inflowData[inflowData.length-1][1] : null;
+    const latestBarker= barkerData.length ? barkerData[barkerData.length-1][1] : null;
+    const latestTime  = elevData.length   ? elevData[elevData.length-1][0]     : null;
+
+    const trend = latestElev && prevElev
+      ? (latestElev > prevElev + 0.05 ? '▲' : latestElev < prevElev - 0.05 ? '▼' : '—')
+      : '—';
+    const trendCls = trend === '▲' ? 'trend-up' : trend === '▼' ? 'trend-dn' : '';
+    const pctHarvey = latestElev
+      ? Math.max(0, Math.min(100, ((latestElev - EMPTY) / (HARVEY - EMPTY)) * 100))
+      : 0;
+    const capPct = latestStor ? (latestStor / CAPACITY * 100).toFixed(2) : '—';
+    const isElevated = latestElev && latestElev > 80;
+    const isCritical = latestElev && latestElev > 95;
+
+    const poolBadge = document.getElementById('pool-badge');
+    poolBadge.textContent = isCritical ? 'Critical' : isElevated ? 'Elevated' : 'Normal';
+    poolBadge.className = 'badge ' + (isCritical ? 'badge-alert' : isElevated ? 'badge-warn' : 'badge-ok');
+
+    document.getElementById('alert-banner').classList.toggle('visible', isElevated);
+
+    document.getElementById('pool-content').innerHTML = `
+      <div class="metrics-grid">
+        <div class="metric">
+          <div class="m-label">Pool elevation</div>
+          <div class="m-val">${latestElev ? latestElev.toFixed(1) : '—'} <span class="m-unit">ft <span class="${trendCls}">${trend}</span></span></div>
+        </div>
+        <div class="metric">
+          <div class="m-label">Storage</div>
+          <div class="m-val">${latestStor ? Math.round(latestStor).toLocaleString() : '—'} <span class="m-unit">ac-ft</span></div>
+        </div>
+        <div class="metric no-border-b">
+          <div class="m-label">Latest inflow</div>
+          <div class="m-val">${latestInflow ? Math.round(latestInflow).toLocaleString() : '—'} <span class="m-unit">cfs</span></div>
+        </div>
+        <div class="metric no-border-b">
+          <div class="m-label">Capacity used</div>
+          <div class="m-val">${capPct} <span class="m-unit">%</span></div>
+        </div>
+      </div>
+      <div class="gauge-wrap">
+        <div class="gauge-top">
+          <span>Pool vs. Harvey peak (109 ft)</span>
+          <span class="gauge-pct">${pctHarvey.toFixed(1)}%</span>
+        </div>
+        <div class="gauge-bg">
+          <div class="gauge-fill" style="width:${pctHarvey.toFixed(1)}%;background:${isCritical?'#ff3b30':isElevated?'#ff9500':'#007aff'};"></div>
+        </div>
+        <div class="gauge-bot"><span>70 ft (empty)</span><span>109 ft (Harvey)</span></div>
+      </div>
+    `;
+
+    const inflowISOs = inflowData.map(d => d[0]);
+    const inflowVals = inflowData.map(d => d[1]);
+    const startLbl = inflowISOs.length ? shortLabel(inflowISOs[0]) : '7 days ago';
+    const endLbl   = inflowISOs.length ? cdtLabel(inflowISOs[inflowISOs.length-1]) : 'Now';
+    document.getElementById('inflow-start-lbl').textContent = startLbl;
+    document.getElementById('inflow-end-lbl').textContent = endLbl;
+    const latestInflowFmt = latestInflow ? Math.round(latestInflow).toLocaleString() + ' cfs' : '—';
+    document.getElementById('inflow-latest-badge').textContent = latestInflowFmt;
+
+    if (inflowChart) { inflowChart.destroy(); inflowChart = null; }
+    inflowChart = buildChart('inflowChart', inflowISOs, inflowVals, '#BA7517');
+
+    document.getElementById('barker-val').textContent = latestBarker ? latestBarker.toFixed(2) : '—';
+    const barkerBadge = document.getElementById('barker-badge');
+    const barkerElevated = latestBarker && latestBarker > 58;
+    barkerBadge.textContent = barkerElevated ? 'Elevated' : 'Normal';
+    barkerBadge.className = 'badge ' + (barkerElevated ? 'badge-warn' : 'badge-ok');
+
+    const barkerISOs = barkerData.map(d => d[0]);
+    const barkerVals = barkerData.map(d => d[1]);
+    if (barkerChart) { barkerChart.destroy(); barkerChart = null; }
+    barkerChart = buildChart('barkerChart', barkerISOs, barkerVals, '#7F77DD');
+
+    const ts = latestTime ? cdtLabel(latestTime) + ' CDT' : nowCDT() + ' CDT';
+    document.getElementById('hdr-sub').textContent = 'Updated ' + ts;
+    document.getElementById('footer-ts').textContent = 'Data as of ' + ts;
+
+  } catch(e) {
+    document.getElementById('hdr-sub').textContent = 'Error — tap Refresh to retry';
+    document.getElementById('pool-content').innerHTML = `<div class="error-msg">Could not reach USACE API. Check your connection and try again.</div>`;
+  }
+
+  await loadUSGSGates();
+
+  setSpinning(false);
+
+  if (refreshTimer) clearTimeout(refreshTimer);
+  refreshTimer = setTimeout(loadAll, 15 * 60 * 1000);
+}
+
+loadAll();
+</script>
+</body>
+</html>
