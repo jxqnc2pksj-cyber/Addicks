@@ -275,7 +275,7 @@
       <a class="src-pill" href="https://www.swg-wc.usace.army.mil/addicksbarkerDb/" target="_blank">USACE Dashboard</a>
       <a class="src-pill" href="https://water.noaa.gov/gauges/addt2" target="_blank">NOAA ADDT2</a>
     </div>
-    <div class="data-note">USACE Galveston District CDA API + USGS legacy interface. Provisional data subject to revision. Auto-refreshes every 15 minutes.</div>
+    <div class="data-note">USACE Galveston District CDA API + USGS legacy interface. Reads repo-cached data (data/latest.json, refreshed server-side by GitHub Actions) when available, with live API fallback. Provisional data subject to revision. Auto-refreshes every 15 minutes.</div>
   </div>
 
   <div class="footer-row">
@@ -331,6 +331,20 @@ async function fetchSeries(name) {
   const r = await fetch(url);
   const j = await r.json();
   return j.values || [];
+}
+
+// Reads repo-cached data committed by the GitHub Actions workflow.
+// Returns null when the cache is missing/empty so we fall back to live fetch.
+async function loadCache() {
+  try {
+    const r = await fetch('data/latest.json?t=' + Date.now(), { cache: 'no-store' });
+    if (!r.ok) return null;
+    const j = await r.json();
+    if (!j || !Array.isArray(j.elev) || j.elev.length === 0) return null;
+    return j;
+  } catch (e) {
+    return null;
+  }
 }
 
 function buildChart(id, labels, data, color) {
@@ -433,13 +447,25 @@ async function loadAll() {
   setSpinning(true);
   document.getElementById('hdr-sub').textContent = 'Updating…';
 
+  let cacheGates = null;
+
   try {
-    const [elevData, storData, inflowData, barkerData] = await Promise.all([
-      fetchSeries('ADDT2-Alt.Elev.Inst.1Hour.0.Decodes-Rev'),
-      fetchSeries('ADDT2.Stor.Inst.1Hour.0.Decodes-Rev'),
-      fetchSeries('ADDT2.Flow-In.Inst.1Hour.0.Decodes-Comp-Screened'),
-      fetchSeries('ARPT2.Stage.Inst.1Hour.0.Decodes-Rev'),
-    ]);
+    let elevData, storData, inflowData, barkerData;
+    const cached = await loadCache();
+    if (cached) {
+      elevData   = cached.elev   || [];
+      storData   = cached.stor   || [];
+      inflowData = cached.inflow || [];
+      barkerData = cached.barker || [];
+      cacheGates = cached.gates  || null;
+    } else {
+      [elevData, storData, inflowData, barkerData] = await Promise.all([
+        fetchSeries('ADDT2-Alt.Elev.Inst.1Hour.0.Decodes-Rev'),
+        fetchSeries('ADDT2.Stor.Inst.1Hour.0.Decodes-Rev'),
+        fetchSeries('ADDT2.Flow-In.Inst.1Hour.0.Decodes-Comp-Screened'),
+        fetchSeries('ARPT2.Stage.Inst.1Hour.0.Decodes-Rev'),
+      ]);
+    }
 
     const latestElev  = elevData.length   ? elevData[elevData.length-1][1]     : null;
     const prevElev    = elevData.length>2  ? elevData[elevData.length-3][1]     : null;
@@ -528,7 +554,11 @@ async function loadAll() {
     document.getElementById('pool-content').innerHTML = `<div class="error-msg">Could not reach USACE API. Check your connection and try again.</div>`;
   }
 
-  await loadUSGSGates();
+  if (cacheGates && (cacheGates.emg || cacheGates.svc)) {
+    renderGates(cacheGates.emg || [0,0,0], cacheGates.svc || [0,0,0]);
+  } else {
+    await loadUSGSGates();
+  }
 
   setSpinning(false);
 
