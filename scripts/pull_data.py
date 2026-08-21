@@ -100,17 +100,18 @@ def main():
         fail.append("gates (%s)" % exc)
 
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
-    with open(OUT, "w") as f:
-        json.dump(out, f, separators=(",", ":"))
 
     print("Updated:", ", ".join(ok) or "(none)")
     if fail:
         print("Failed/kept last-good:", ", ".join(fail))
 
     # Only hard-fail when nothing could be fetched and there is no prior cache,
-    # so a transient outage never wipes good data.
+    # so a transient outage never wipes good data. Don't write a data-less file.
     if not ok and not prev:
         sys.exit("No data fetched and no existing cache to fall back on.")
+
+    with open(OUT, "w") as f:
+        json.dump(out, f, separators=(",", ":"))
 
 
 if __name__ == "__main__":
